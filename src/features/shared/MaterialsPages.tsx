@@ -421,7 +421,7 @@ function MethodicalDialog({ item, files, onClose }: { item: MethodicalItem | nul
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
         <TextField label="Название" value={title} onChange={setTitle} error={form.err('title')} autoFocus />
         <div className="grid gap-4 sm:grid-cols-[1fr_12rem]">
-          <TextField label="Тема" value={topic} onChange={setTopic} />
+          <TextField label="Тема" value={topic} onChange={setTopic} hint="Укажите Python, чтобы методичка появилась в разделе Python." />
           <SelectField label="Задание ЕГЭ" value={egeTask} onChange={setEgeTask} error={form.err('egeTask')}>
             <option value="">Без номера</option>
             {Array.from({ length: EGE_TASK_COUNT }, (_, i) => i + 1).map((n) => (
@@ -460,6 +460,7 @@ export function MethodicalPage() {
   const shared = useSharedFiles()
   const [query, setQuery] = useState('')
   const [task, setTask] = useState<number | null>(null)
+  const [selectedPythonIds, setSelectedPythonIds] = useState<string[]>([])
   const [editing, setEditing] = useState<MethodicalItem | 'new' | null>(null)
   const [deleting, setDeleting] = useState<MethodicalItem | null>(null)
 
@@ -468,11 +469,18 @@ export function MethodicalPage() {
   if (shared.isError) return <ErrorState error={shared.error} onRetry={() => void shared.refetch()} />
 
   const all = items.data
+  const pythonItems = all
+    .filter((item) => item.topic?.trim().toLowerCase() === 'python')
+    .sort((a, b) => a.title.localeCompare(b.title, 'ru'))
+  const activePythonIds = new Set(pythonItems.filter((item) => selectedPythonIds.includes(item.id)).map((item) => item.id))
   const counts = new Map<number, number>()
   for (const item of all) if (item.egeTask) counts.set(item.egeTask, (counts.get(item.egeTask) ?? 0) + 1)
   const needle = query.trim().toLowerCase()
   const visible = all.filter(
-    (i) => (task === null || i.egeTask === task) && (!needle || `${i.title} ${i.description} ${i.topic}`.toLowerCase().includes(needle)),
+    (i) =>
+      (task === null || i.egeTask === task) &&
+      (activePythonIds.size === 0 || activePythonIds.has(i.id)) &&
+      (!needle || `${i.title} ${i.description} ${i.topic}`.toLowerCase().includes(needle)),
   )
   // Группы по номеру задания; материалы без номера идут последними.
   const groups = [...new Set(visible.map((i) => i.egeTask ?? 0))]
@@ -483,17 +491,53 @@ export function MethodicalPage() {
       Добавить методичку
     </Button>
   )
+  const pythonPanel = (
+    <Panel className="flex flex-col gap-3 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg">Python</h2>
+        {activePythonIds.size > 0 && (
+          <Button size="sm" onClick={() => setSelectedPythonIds([])}>
+            Показать все
+          </Button>
+        )}
+      </div>
+      {pythonItems.length > 0 && (
+        <div role="group" aria-label="Методички по Python" className="flex flex-wrap gap-2">
+          {pythonItems.map((item) => {
+            const selected = activePythonIds.has(item.id)
+            return (
+              <Button
+                key={item.id}
+                variant={selected ? 'primary' : 'secondary'}
+                aria-pressed={selected}
+                className="h-auto min-h-11 max-w-full py-2 text-left whitespace-normal wrap-anywhere"
+                onClick={() => {
+                  setTask(null)
+                  setSelectedPythonIds((ids) => ids.includes(item.id) ? ids.filter((id) => id !== item.id) : [...ids, item.id])
+                }}
+              >
+                {item.title}
+              </Button>
+            )
+          })}
+        </div>
+      )}
+    </Panel>
+  )
 
   let body: ReactNode
   if (all.length === 0) {
     body = (
-      <Panel>
-        <EmptyState
-          title="Методичек пока нет"
-          description={admin ? 'Добавьте первую методичку: PDF, DOCX, HTML или изображение.' : 'Здесь появятся методички от репетитора.'}
-          action={admin ? addButton : undefined}
-        />
-      </Panel>
+      <div className="flex flex-col gap-6">
+        {pythonPanel}
+        <Panel>
+          <EmptyState
+            title="Методичек пока нет"
+            description={admin ? 'Добавьте первую методичку: PDF, DOCX, HTML или изображение.' : 'Здесь появятся методички от репетитора.'}
+            action={admin ? addButton : undefined}
+          />
+        </Panel>
+      </div>
     )
   } else {
     body = (
@@ -518,7 +562,10 @@ export function MethodicalPage() {
                   disabled={count === 0}
                   aria-pressed={task === n}
                   aria-label={`Задание ${n}, методичек: ${count}`}
-                  onClick={() => setTask(task === n ? null : n)}
+                  onClick={() => {
+                    setSelectedPythonIds([])
+                    setTask(task === n ? null : n)
+                  }}
                   className={cn(
                     'flex h-16 flex-col items-center justify-center gap-0.5 border-r border-b border-line transition-colors duration-150',
                     task === n ? 'bg-pen text-pen-ink' : count > 0 ? 'bg-pen-soft text-pen hover:brightness-95' : 'text-muted/60',
@@ -531,6 +578,8 @@ export function MethodicalPage() {
             })}
           </div>
         </Panel>
+
+        {pythonPanel}
 
         {groups.length === 0 ? (
           <Panel>
@@ -567,7 +616,7 @@ export function MethodicalPage() {
 
   return (
     <>
-      <PageHeader title="Методички" description="Файлы по заданиям ЕГЭ. Общие для всех учеников." action={admin && all.length > 0 && addButton} />
+      <PageHeader title="Методички" description="Материалы по заданиям ЕГЭ и Python. Общие для всех учеников." action={admin && all.length > 0 && addButton} />
       {body}
       {editing && (
         <MethodicalDialog
